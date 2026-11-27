@@ -30,6 +30,12 @@ export default function Inicio() {
     sincronizarRol();
   }, [cargar]);
 
+  // Cuando se envían los reportes pendientes, la lista se actualiza sola.
+  useEffect(() => {
+    window.addEventListener('buzon:cola-sincronizada', cargar);
+    return () => window.removeEventListener('buzon:cola-sincronizada', cargar);
+  }, [cargar]);
+
   return (
     <>
       <Barra

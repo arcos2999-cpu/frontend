@@ -1,0 +1,102 @@
+diff --git a/src/lib/cola.js b/src/lib/cola.js
+index c1abf88..d3ca313 100644
+--- a/src/lib/cola.js
++++ b/src/lib/cola.js
+@@ -79,6 +79,7 @@ export async function guardarPendiente(reporte) {
+ }
+ 
+ let enCurso = false;
++let reintentos = 0;
+ 
+ /**
+  * Envía los reportes pendientes. Un reporte solo se borra del teléfono cuando el servidor
+@@ -89,6 +90,7 @@ export async function sincronizar() {
+   enCurso = true;
+   let enviados = 0;
+   let descartados = 0;
++  let reintentar = false;
+ 
+   try {
+     const lista = await pendientesDelUsuario();
+@@ -105,6 +107,8 @@ export async function sincronizar() {
+       } catch (err) {
+         if (!(err instanceof ApiError)) throw err;
+         // Sin conexión, sesión vencida o problema del servidor: se reintenta después.
++        // Al volver el internet, el DNS puede tardar unos segundos: por eso se reintenta solo.
++        reintentar = err.status === 0 || err.status >= 500;
+         if (err.sesionCerrada || err.status === 0 || err.status === 429 || err.status >= 500) break;
+         // El servidor lo rechazó (4xx): reintentar no sirve, se descarta.
+         await operar('readwrite', (a) => a.delete(r.id));
+@@ -121,10 +125,18 @@ export async function sincronizar() {
+   }
+ 
+   if (enviados) {
++    window.dispatchEvent(new CustomEvent('buzon:cola-sincronizada'));
+     aviso(enviados === 1
+       ? 'Se envió tu reporte que estaba pendiente.'
+       : `Se enviaron ${enviados} reportes que estaban pendientes.`);
+   }
++  if (reintentar && reintentos < 5) {
++    reintentos++;
++    setTimeout(sincronizar, 5000);
++  } else if (!reintentar) {
++    reintentos = 0;
++  }
++
+   if (descartados) {
+     aviso(descartados === 1
+       ? 'Un reporte pendiente no pudo enviarse porque el servidor lo rechazó.'
+diff --git a/src/main.jsx b/src/main.jsx
+index 57fd2a4..644e101 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -1,6 +1,7 @@
+ import { StrictMode } from 'react';
+ import { createRoot } from 'react-dom/client';
+ import App from './App.jsx';
++import { iniciarCola } from './lib/cola.js';
+ import { push } from './lib/push.js';
+ import { registrarServiceWorker } from './lib/pwa.js';
+ import { sesion } from './lib/sesion.js';
+@@ -9,6 +10,7 @@ import './estilos/muro.css';
+ 
+ registrarServiceWorker();
+ if (sesion.activa()) push.sincronizar();
++iniciarCola();
+ 
+ createRoot(document.getElementById('root')).render(
+   <StrictMode>
+diff --git a/src/paginas/Inicio.jsx b/src/paginas/Inicio.jsx
+index 3352267..db1b307 100644
+--- a/src/paginas/Inicio.jsx
++++ b/src/paginas/Inicio.jsx
+@@ -30,6 +30,12 @@ export default function Inicio() {
+     sincronizarRol();
+   }, [cargar]);
+ 
++  // Cuando se envían los reportes pendientes, la lista se actualiza sola.
++  useEffect(() => {
++    window.addEventListener('buzon:cola-sincronizada', cargar);
++    return () => window.removeEventListener('buzon:cola-sincronizada', cargar);
++  }, [cargar]);
++
+   return (
+     <>
+       <Barra
+diff --git a/src/paginas/Reportes.jsx b/src/paginas/Reportes.jsx
+index 1e5e6b1..b98e7b2 100644
+--- a/src/paginas/Reportes.jsx
++++ b/src/paginas/Reportes.jsx
+@@ -38,6 +38,12 @@ export default function Reportes({ params }) {
+     `${tab}|${consulta}|${estado}`,
+   );
+ 
++  // Cuando se envían los reportes pendientes, la lista se actualiza sola.
++  useEffect(() => {
++    window.addEventListener('buzon:cola-sincronizada', lista.recargar);
++    return () => window.removeEventListener('buzon:cola-sincronizada', lista.recargar);
++  }, [lista.recargar]);
++
+   // Catálogo de estados para el filtro (sin él se puede listar igual).
+   useEffect(() => {
+     api.catalogos().then((c) => setEstados(c.estados || [])).catch(() => {});

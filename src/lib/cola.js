@@ -79,6 +79,7 @@ export async function guardarPendiente(reporte) {
 }
 
 let enCurso = false;
+let reintentos = 0;
 
 /**
  * Envía los reportes pendientes. Un reporte solo se borra del teléfono cuando el servidor
@@ -89,6 +90,7 @@ export async function sincronizar() {
   enCurso = true;
   let enviados = 0;
   let descartados = 0;
+  let reintentar = false;
 
   try {
     const lista = await pendientesDelUsuario();
@@ -105,6 +107,8 @@ export async function sincronizar() {
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
         // Sin conexión, sesión vencida o problema del servidor: se reintenta después.
+        // Al volver el internet, el DNS puede tardar unos segundos: por eso se reintenta solo.
+        reintentar = err.status === 0 || err.status >= 500;
         if (err.sesionCerrada || err.status === 0 || err.status === 429 || err.status >= 500) break;
         // El servidor lo rechazó (4xx): reintentar no sirve, se descarta.
         await operar('readwrite', (a) => a.delete(r.id));
@@ -121,10 +125,18 @@ export async function sincronizar() {
   }
 
   if (enviados) {
+    window.dispatchEvent(new CustomEvent('buzon:cola-sincronizada'));
     aviso(enviados === 1
       ? 'Se envió tu reporte que estaba pendiente.'
       : `Se enviaron ${enviados} reportes que estaban pendientes.`);
   }
+  if (reintentar && reintentos < 5) {
+    reintentos++;
+    setTimeout(sincronizar, 5000);
+  } else if (!reintentar) {
+    reintentos = 0;
+  }
+
   if (descartados) {
     aviso(descartados === 1
       ? 'Un reporte pendiente no pudo enviarse porque el servidor lo rechazó.'

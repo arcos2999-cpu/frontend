@@ -38,6 +38,12 @@ export default function Reportes({ params }) {
     `${tab}|${consulta}|${estado}`,
   );
 
+  // Cuando se envían los reportes pendientes, la lista se actualiza sola.
+  useEffect(() => {
+    window.addEventListener('buzon:cola-sincronizada', lista.recargar);
+    return () => window.removeEventListener('buzon:cola-sincronizada', lista.recargar);
+  }, [lista.recargar]);
+
   // Catálogo de estados para el filtro (sin él se puede listar igual).
   useEffect(() => {
     api.catalogos().then((c) => setEstados(c.estados || [])).catch(() => {});
